@@ -58,7 +58,8 @@ void s3c_fimc_irq_work(struct work_struct *work)
 	if (irq_cnt > 0) {
 		do {
 			ret = atomic_dec_and_test((atomic_t *)&ctrl->irq_cnt);
-			pm_runtime_put_sync(ctrl->dev);
+			if (atomic_read(&ctrl->dev->power.usage_count) > 0)
+				pm_runtime_put_sync(ctrl->dev);
 		} while (ret != 1);
 	}
 }
@@ -382,6 +383,13 @@ static inline void fimc_irq_out(struct fimc_control *ctrl)
 	u32 wakeup = 1;
 	int ctx_num = ctrl->out->idxs.active.ctx;
 
+	if (unlikely(!ctrl->regs)) {
+		fimc_err("fimc_irq_out: FIMC%d regs is NULL (power_status=%d)\n",
+				ctrl->id, ctrl->power_status);
+		wake_up(&ctrl->wq);
+		return;
+	}
+
 	/* Interrupt pendding clear */
 	fimc_hwset_clear_irq(ctrl);
 
@@ -544,7 +552,8 @@ static irqreturn_t fimc_irq(int irq, void *dev_id)
 		pdata = to_fimc_plat(ctrl->dev);
 		pdata->clk_on(to_platform_device(ctrl->dev),
 					&ctrl->clk);
-		fimc_hwset_clear_irq(ctrl);
+		if (ctrl->regs)
+			fimc_hwset_clear_irq(ctrl);
 		pdata->clk_off(to_platform_device(ctrl->dev),
 					&ctrl->clk);
 	}
@@ -1229,24 +1238,6 @@ static int fimc_release(struct file *filp)
 		fimc_release_subdev(ctrl);
 	}
 
-	if (atomic_read(&ctrl->in_use) == 0) {
-#if (!defined(CONFIG_EXYNOS_DEV_PD) || !defined(CONFIG_PM_RUNTIME))
-		if (pdata->clk_off) {
-			pdata->clk_off(to_platform_device(ctrl->dev),
-					&ctrl->clk);
-			ctrl->power_status = FIMC_POWER_OFF;
-		}
-#endif
-
-#if (defined(CONFIG_EXYNOS_DEV_PD) && defined(CONFIG_PM_RUNTIME))
-/* #ifdef SYSMMU_FIMC */
-		if (ctrl->power_status == FIMC_POWER_ON) {
-			pm_runtime_put_sync(ctrl->dev);
-		}
-/* #endif */
-#endif
-
-	}
 	if (ctrl->out) {
 		if (ctx->status != FIMC_STREAMOFF) {
 			ret = fimc_outdev_stop_streaming(ctrl, ctx);
@@ -1308,7 +1299,27 @@ static int fimc_release(struct file *filp)
 			ctx->inq[i] = -1;
 			ctx->outq[i] = -1;
 		}
+	}
 
+	if (atomic_read(&ctrl->in_use) == 0) {
+#if (!defined(CONFIG_EXYNOS_DEV_PD) || !defined(CONFIG_PM_RUNTIME))
+		if (pdata->clk_off) {
+			pdata->clk_off(to_platform_device(ctrl->dev),
+					&ctrl->clk);
+			ctrl->power_status = FIMC_POWER_OFF;
+		}
+#endif
+
+#if (defined(CONFIG_EXYNOS_DEV_PD) && defined(CONFIG_PM_RUNTIME))
+		flush_workqueue(ctrl->fimc_irq_wq);
+		if (ctrl->power_status == FIMC_POWER_ON &&
+		    atomic_read(&ctrl->dev->power.usage_count) > 0) {
+			pm_runtime_put_sync(ctrl->dev);
+		}
+#endif
+	}
+
+	if (ctrl->out) {
 		if (atomic_read(&ctrl->in_use) == 0) {
 			ctrl->status = FIMC_STREAMOFF;
 			fimc_outdev_init_idxs(ctrl);
@@ -1340,10 +1351,6 @@ static int fimc_release(struct file *filp)
 		kfree(ctrl->cap);
 		ctrl->cap = NULL;
 	}
-
-#if (defined(CONFIG_EXYNOS_DEV_PD) && defined(CONFIG_PM_RUNTIME))
-	flush_workqueue(ctrl->fimc_irq_wq);
-#endif
 
 	/*
 	 * Close window for FIMC if window is enabled.
@@ -2284,10 +2291,13 @@ static int fimc_runtime_suspend(struct device *dev)
 	} else if (ctrl->cap) {
 		fimc_info1("%s: fimc capture\n", __func__);
 		fimc_runtime_suspend_cap(ctrl);
-	} else
+	} else {
 		fimc_err("%s : invalid fimc control\n", __func__);
+		fimc_runtime_suspend_out(ctrl);
+	}
 
-	fimc_dev->backup_regs[id] = ctrl->regs;
+	if (ctrl->regs)
+		fimc_dev->backup_regs[id] = ctrl->regs;
 	ctrl->regs = NULL;
 
 	return 0;
@@ -2339,8 +2349,8 @@ static int fimc_runtime_resume(struct device *dev)
 	id = pdev->id;
 	ctrl = get_fimc_ctrl(id);
 
-	ctrl->regs = fimc_dev->backup_regs[id];
-	fimc_dev->backup_regs[id] = NULL;
+	if (fimc_dev->backup_regs[id])
+		ctrl->regs = fimc_dev->backup_regs[id];
 
 	fimc_dbg("%s\n", __func__);
 
