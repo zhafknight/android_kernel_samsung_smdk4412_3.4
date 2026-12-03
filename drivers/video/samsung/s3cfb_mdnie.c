@@ -124,8 +124,12 @@ int mdnie_display_on(void)
 
 	ielcd_display_on();
 
-	if (!IS_ERR_OR_NULL(g_mdnie))
+	if (!IS_ERR_OR_NULL(g_mdnie)) {
 		g_mdnie->enable = TRUE;
+#if defined(CONFIG_CPU_EXYNOS4210)
+		mdnie_update(g_mdnie);
+#endif
+	}
 
 	return 0;
 }

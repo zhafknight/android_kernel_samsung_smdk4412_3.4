@@ -119,6 +119,7 @@ struct mdnie_info {
 };
 
 extern struct mdnie_info *g_mdnie;
+extern void mdnie_update(struct mdnie_info *mdnie);
 
 #if defined(CONFIG_FB_MDNIE_PWM)
 extern void set_mdnie_pwm_value(struct mdnie_info *mdnie, int value);
