@@ -46,6 +46,7 @@ struct mct_clock_event_device {
 	struct clock_event_device *evt;
 	void __iomem *base;
 	char name[10];
+	bool irq_setup;
 };
 
 static void exynos4_mct_write(unsigned int value, void *addr)
@@ -444,12 +445,23 @@ static int __cpuinit exynos4_local_timer_setup(struct clock_event_device *evt)
 		if (cpu == 0) {
 			mct_tick0_event_irq.dev_id = mevt;
 			evt->irq = IRQ_MCT_L0;
-			setup_irq(IRQ_MCT_L0, &mct_tick0_event_irq);
+			if (!mevt->irq_setup) {
+				if (!setup_irq(IRQ_MCT_L0, &mct_tick0_event_irq))
+					mevt->irq_setup = true;
+			} else {
+				enable_irq(IRQ_MCT_L0);
+			}
 		} else {
 			mct_tick1_event_irq.dev_id = mevt;
 			evt->irq = IRQ_MCT_L1;
-			setup_irq(IRQ_MCT_L1, &mct_tick1_event_irq);
-			irq_set_affinity(IRQ_MCT_L1, cpumask_of(1));
+			if (!mevt->irq_setup) {
+				if (!setup_irq(IRQ_MCT_L1, &mct_tick1_event_irq))
+					mevt->irq_setup = true;
+				irq_set_affinity(IRQ_MCT_L1, cpumask_of(1));
+			} else {
+				irq_set_affinity(IRQ_MCT_L1, cpumask_of(1));
+				enable_irq(IRQ_MCT_L1);
+			}
 		}
 	} else {
 		enable_percpu_irq(IRQ_MCT_LOCALTIMER, 0);
@@ -465,7 +477,7 @@ static void exynos4_local_timer_stop(struct clock_event_device *evt)
         evt->set_mode(CLOCK_EVT_MODE_UNUSED, evt);
 
 	if (mct_int_type == MCT_INT_SPI)
-		disable_irq(evt->irq);
+		disable_irq_nosync(evt->irq);
 	else
 		disable_percpu_irq(IRQ_MCT_LOCALTIMER);
 
