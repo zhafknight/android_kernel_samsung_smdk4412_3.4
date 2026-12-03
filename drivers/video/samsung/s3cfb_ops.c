@@ -1581,6 +1581,7 @@ void s3c_fb_update_regs(struct s3cfb_global *fbdev, struct s3c_reg_data *regs)
 		win = fbdev->fb[i]->par;
 		writel(regs->wincon[i], fbdev->regs + S3C_WINCON(i));
 		writel(regs->win_rgborder[i], fbdev->regs + WIN_RGB_ORDER(i));
+		win->rgb_order = regs->win_rgborder[i];
 		writel(regs->vidosd_a[i], fbdev->regs + S3C_VIDOSD_A(i));
 		writel(regs->vidosd_b[i], fbdev->regs + S3C_VIDOSD_B(i));
 		writel(regs->vidosd_c[i], fbdev->regs + S3C_VIDOSD_C(i));
@@ -1836,6 +1837,8 @@ static int s3c_fb_set_win_buffer(struct s3cfb_global *fbdev,
 #endif
 
 
+	win->x = win_config->x;
+	win->y = win_config->y;
 	regs->vidosd_a[win_no] = vidosd_a(win_config->x, win_config->y);
 	regs->vidosd_b[win_no] = vidosd_b(win_config->x, win_config->y,
 			win_config->w, win_config->h,

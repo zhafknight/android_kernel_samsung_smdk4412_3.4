@@ -693,6 +693,7 @@ int s3cfb_set_window_control(struct s3cfb_global *ctrl, int id)
 	}
 
 	writel(cfg, ctrl->regs + S3C_WINCON(id));
+	writel(win->rgb_order, ctrl->regs + WIN_RGB_ORDER(id));
 
 	if ((pdata->hw_ver == 0x62) || (pdata->hw_ver == 0x70)) {
 		shw = readl(ctrl->regs + S3C_WINSHMAP);
