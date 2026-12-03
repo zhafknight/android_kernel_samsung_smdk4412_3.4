@@ -228,6 +228,8 @@ static int s6e8ax0_write(struct lcd_info *lcd, const unsigned char *seq, int len
 {
 	int size;
 	const unsigned char *wbuf;
+	int ret = DSIM_FALSE;
+	int retry = 3;
 
 	if (!lcd->connected)
 		return 0;
@@ -237,16 +239,23 @@ static int s6e8ax0_write(struct lcd_info *lcd, const unsigned char *seq, int len
 	size = len;
 	wbuf = seq;
 
-	if (size == 1)
-		lcd->dsim->ops->cmd_write(lcd->dsim, DCS_WR_NO_PARA, wbuf[0], 0);
-	else if (size == 2)
-		lcd->dsim->ops->cmd_write(lcd->dsim, DCS_WR_1_PARA, wbuf[0], wbuf[1]);
-	else
-		lcd->dsim->ops->cmd_write(lcd->dsim, DCS_LONG_WR, (unsigned int)wbuf, size);
+	while (retry--) {
+		if (size == 1)
+			ret = lcd->dsim->ops->cmd_write(lcd->dsim, DCS_WR_NO_PARA, wbuf[0], 0);
+		else if (size == 2)
+			ret = lcd->dsim->ops->cmd_write(lcd->dsim, DCS_WR_1_PARA, wbuf[0], wbuf[1]);
+		else
+			ret = lcd->dsim->ops->cmd_write(lcd->dsim, DCS_LONG_WR, (unsigned int)wbuf, size);
+
+		if (ret == DSIM_TRUE)
+			break;
+
+		udelay(500);
+	}
 
 	mutex_unlock(&lcd->lock);
 
-	return 0;
+	return (ret == DSIM_TRUE) ? 0 : -EIO;
 }
 
 static int _s6e8ax0_read(struct lcd_info *lcd, const u8 addr, u16 count, u8 *buf)
